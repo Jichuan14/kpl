@@ -688,8 +688,11 @@ function teamsWithUpcomingFixtureFirst(teams, fixture) {
   const fixtureIds = (fixture?.teams || []).map((team) => String(team.team_id));
   if (fixtureIds.length !== 2 || fixtureIds[0] === fixtureIds[1] || fixtureIds.some((id) => !id || id === "0")) return teams;
   const byId = new Map(teams.map((team) => [String(team.team_id), team]));
-  const scheduled = fixture.teams.map((team) => byId.get(String(team.team_id)) || {
-    ...team, team_id: String(team.team_id), evidence_scope: "season_fixture",
+  const scheduled = fixture.teams.map((team) => {
+    const id = String(team.team_id);
+    const existing = byId.get(id);
+    if (existing && existing.evidence_scope !== "model_reference_coverage") return existing;
+    return { ...team, team_id: id, team_name: team.team_name || id, evidence_scope: "season_fixture" };
   });
   const scheduledIds = new Set(fixtureIds);
   return [...scheduled, ...teams.filter((team) => !scheduledIds.has(String(team.team_id)))];
@@ -1126,7 +1129,12 @@ async function loadModel() {
       fetchUpcomingMatch(operationLeagueId),
     ]);
     if (version !== modelLoadVersion || operationLeagueId !== leagueId.value) return;
-    const teams = factualTeams.length ? factualTeams : (draftModel.model_reference_teams || []).map((team) => ({ ...team, team_name: `${team.team_name} · ${t("Historical model context")}` }));
+    const teams = factualTeams.length
+      ? factualTeams
+      : (draftModel.model_reference_teams || []).map((team) => ({
+          ...team,
+          team_name: `${team.team_name} · ${uiT("Historical model context")}`,
+        }));
     model.value = draftModel;
     upcomingMatch.value = fixture;
     if ([5, 7].includes(Number(fixture?.bo))) bestOf.value = Number(fixture.bo);

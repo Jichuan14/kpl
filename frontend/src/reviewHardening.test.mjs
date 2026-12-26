@@ -179,17 +179,22 @@ test("simulator selects the scheduled teams before they have season observations
       { team_id: "wb", team_name: "WB" }, { team_id: "lgd", team_name: "LGD" },
     ] };
     const priorTeams = [{ team_id: "wolves", team_name: "Wolves" }, { team_id: "ttg", team_name: "TTG" }];
+    const referenceTeams = [
+      ...priorTeams,
+      { team_id: "wb", team_name: "Old WB" },
+      { team_id: "jdg", team_name: "Old JDG" },
+    ].map((team) => ({ ...team, evidence_scope: "model_reference_coverage" }));
     const context = {
       leagueId: ref("20260004"), modelLoadVersion: 0, lineupScoreRequestNumber: 0,
       TEAM_A: "team-a", TEAM_B: "team-b", liveRequests: { disposed: false },
       modelSession: { version: async () => "pinned-model" },
-      fetchDraftModel: async () => ({ model_reference_teams: priorTeams }),
+      fetchDraftModel: async () => ({ model_reference_teams: referenceTeams }),
       fetchSeasonTeams: async () => {
         if (emptyRoster) throw Object.assign(new Error("No recorded teams"), { status: 404 });
         return priorTeams;
       },
       fetchUpcomingMatch: async () => fixture,
-      emptyBoard: () => ({}), t: (key) => key,
+      emptyBoard: () => ({}), uiT: (key) => key,
     };
     for (const name of ["loading", "error", "result", "lineupScore", "lineupScoreLoading", "lineupScoreError",
       "model", "modelVersion", "seasonTeams", "upcomingMatch", "liveMatch", "liveFollowDismissed",
@@ -203,8 +208,11 @@ test("simulator selects the scheduled teams before they have season observations
     assert.equal(context.error.value, "");
     assert.deepEqual(context.selectedTeamIds.value, { "team-a": "wb", "team-b": "lgd" });
     assert.deepEqual(context.seasonTeams.value.slice(0, 2).map((team) => team.team_id), ["wb", "lgd"]);
+    assert.equal(context.seasonTeams.value[0].team_name, "WB");
+    assert.equal(context.seasonTeams.value.filter((team) => team.team_id === "wb").length, 1);
     assert.equal(context.seasonTeams.value[0].evidence_scope, "season_fixture");
     assert.equal(context.seasonTeams.value[0].battle_count, undefined);
+    assert.equal(context.seasonTeams.value[2].team_name, emptyRoster ? "Wolves · Historical model context" : "Wolves");
     assert.equal(context.bestOf.value, 5);
 
     fixture = { match_id: "second", bo: 7, teams: [
@@ -214,8 +222,20 @@ test("simulator selects the scheduled teams before they have season observations
     await functions.moveToNextScheduledFixture();
     assert.equal(context.upcomingMatch.value.match_id, "second");
     assert.deepEqual(context.selectedTeamIds.value, { "team-a": "jdg", "team-b": "edg" });
+    assert.equal(context.seasonTeams.value[0].team_name, "JDG");
+    assert.equal(context.seasonTeams.value[0].evidence_scope, "season_fixture");
     assert.equal(context.bestOf.value, 7);
     assert.equal(context.liveMatch.value, null);
+
+    if (emptyRoster) {
+      fixture = null;
+      await functions.loadModel();
+      assert.equal(context.error.value, "");
+      assert.equal(context.modelVersion.value, "pinned-model");
+      assert.deepEqual(context.seasonTeams.value.map((team) => team.team_name),
+        referenceTeams.map((team) => `${team.team_name} · Historical model context`));
+      assert.deepEqual(context.selectedTeamIds.value, { "team-a": "wolves", "team-b": "ttg" });
+    }
   }
 });
 
